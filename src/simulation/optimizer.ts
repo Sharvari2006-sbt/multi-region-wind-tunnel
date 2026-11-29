@@ -153,7 +153,7 @@ function enforceCapacity(
     let anyOverflow = false;
     for (const region of regions) {
       const rid = region.config.id;
-      const cap = Math.max(residual[rid], 0);
+      const cap = Math.max(residual[rid] ?? 0, 0);
       const load = loadOf(region, allocation, groups, demand);
       if (load <= cap + EPS) continue;
       anyOverflow = true;
@@ -176,12 +176,12 @@ function enforceCapacity(
         let remaining = removed[g.id];
         if (remaining <= EPS) continue;
         const targets = regionIds
-          .filter((t) => t !== rid && residual[t] > 0)
+          .filter((t) => t !== rid && (residual[t] ?? 0) > 0)
           .sort((a, b) => lat(g.id, a) - lat(g.id, b));
         for (const t of targets) {
           if (remaining <= EPS) break;
           const tRegion = regions.find((r) => r.config.id === t)!;
-          const room = Math.max(residual[t] - loadOf(tRegion, allocation, groups, demand), 0);
+          const room = Math.max((residual[t] ?? 0) - loadOf(tRegion, allocation, groups, demand), 0);
           if (room <= EPS) continue;
           // Never push a group's row past 1 (can't allocate more than its demand).
           const rowHeadroom = Math.max(0, 1 - rowSum(g.id)) * demand[g.id];
@@ -200,7 +200,7 @@ function enforceCapacity(
   // demand), guaranteeing no region is ever allocated past its capacity.
   for (const region of regions) {
     const rid = region.config.id;
-    const cap = Math.max(residual[rid], 0);
+    const cap = Math.max(residual[rid] ?? 0, 0);
     const load = loadOf(region, allocation, groups, demand);
     if (load <= cap + EPS) continue;
     const frac = 1 - cap / Math.max(load, EPS);
@@ -268,7 +268,7 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
   for (const g of groups) {
     const row: Record<string, number> = {};
     for (const r of regionIds) row[r] = 0;
-    const candidates = regionIds.filter((r) => residual[r] > 0);
+    const candidates = regionIds.filter((r) => (residual[r] ?? 0) > 0);
     if (candidates.length === 0) {
       row[regionIds[0]] = 1;
     } else {
@@ -292,7 +292,7 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
     for (const r of regionIds) {
       const region = regions.find((x) => x.config.id === r)!;
       const load = loadOf(region, alloc, groups, demand);
-      const cap = residual[r];
+      const cap = residual[r] ?? 0;
       if (load > cap) {
         overloadTerm += Math.pow((load - cap) / Math.max(cap, 1), 2);
       }
@@ -303,7 +303,7 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
     for (const r of regionIds) {
       const region = regions.find((x) => x.config.id === r)!;
       const load = loadOf(region, alloc, groups, demand);
-      costTerm += (load / 1_000_000) * overflowCostPerMillion[r] * 3600;
+      costTerm += (load / 1_000_000) * (overflowCostPerMillion[r] ?? 0) * 3600;
     }
     return (
       weights.latency * latencyTerm +
@@ -331,7 +331,7 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
         const over = load > cap ? (2 * (load - cap) * demand[g.id]) / Math.max(cap, 1) ** 2 : 0;
         // marginal overflow cost of one extra unit of this group's demand.
         const marginalCost =
-          (demand[g.id] / 1_000_000) * overflowCostPerMillion[r] * 3600 * (weights.cost / 100);
+          (demand[g.id] / 1_000_000) * (overflowCostPerMillion[r] ?? 0) * 3600 * (weights.cost / 100);
         grad[r] = weights.latency * base + weights.overload * over + marginalCost;
       }
       // Normalise gradient scale so steps are comparable across scenarios.
@@ -400,12 +400,12 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
     let leftover = Math.max(0, 1 - rowTotal);
     if (leftover <= EPS) continue;
     const targets = regionIds
-      .filter((r) => residual[r] > 0)
+      .filter((r) => (residual[r] ?? 0) > 0)
       .sort((a, b) => lat(g.id, a) - lat(g.id, b));
     for (const t of targets) {
       if (leftover <= EPS) break;
       const tRegion = regions.find((r) => r.config.id === t)!;
-      const room = Math.max(residual[t] - loadOf(tRegion, allocation, groups, demand), 0);
+      const room = Math.max((residual[t] ?? 0) - loadOf(tRegion, allocation, groups, demand), 0);
       if (room <= EPS) continue;
       const addRps = Math.min(leftover * demand[g.id], room);
       allocation[g.id][t] = (allocation[g.id][t] ?? 0) + addRps / Math.max(demand[g.id], EPS);
@@ -444,7 +444,9 @@ export function intelligentFailoverDecision(
   const residual: Record<string, number> = {};
   const overflowCostPerMillion: Record<string, number> = {};
   for (const r of regions) {
-    const headroom = Math.max(0, config.overloadThreshold - r.utilization);
+    const headroom = r.health === 'failed'
+      ? 0
+      : Math.max(0, config.overloadThreshold - r.utilization);
     residual[r.config.id] = r.config.capacityRps * headroom;
     overflowCostPerMillion[r.config.id] = r.config.overflowCostPerMillion;
   }

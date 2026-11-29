@@ -73,38 +73,51 @@ interface AppState {
   loadExperiments: () => Promise<void>;
 }
 
-function tick(
-  state: AppState,
-  dt: number,
-): Partial<AppState> | null {
+function tick(state: AppState, dt: number): Partial<AppState> | null {
   const live = state.live;
   if (!live.failureActive) return null;
   const t = live.t + dt;
   const recoveryCountdownS = Math.max(0, live.recoveryCountdownS - dt);
 
-  // Simulate second-by-second load shifts while failure is active
-  const regions = state.regions.map((r) => ({ ...r }));
+  const baselineRegions = state.baseConfig.regions.map((region) => ({
+    ...region,
+    config: { ...region.config, latencyToGroups: { ...region.config.latencyToGroups } },
+    health: 'healthy' as const,
+    loadRps: 0,
+    utilization: 0,
+    serversUp: region.config.serverCount,
+    latencyPenalty: 1,
+  }));
+  const { regionLoads } = computeInitialRouting(
+    baselineRegions,
+    state.groups,
+    state.baseConfig.totalTrafficRps,
+  );
+  const regions = state.regions.map((region) => ({
+    ...region,
+    loadRps: regionLoads[region.config.id] ?? 0,
+  }));
   const failed = regions.find((r) => r.config.id === live.failedRegionId);
-  if (failed && failureTypeKillsRegion(live.failureType)) {
-    failed.health = 'failed';
-    failed.loadRps = 0;
-    failed.utilization = 0;
-  }
-  // displace traffic to healthy regions according to last decision
   const decision = state.lastDecision;
-  if (decision && failed) {
-    const displacedTotal = failed.loadRps || preFailureLoadOf(state, failed.config.id);
+
+  if (failed && decision && live.failureType !== 'traffic_spike') {
+    const displacedTotal = regionLoads[failed.config.id] ?? 0;
+    failed.loadRps = 0;
     for (const alloc of decision.allocations) {
       const target = regions.find((r) => r.config.id === alloc.regionId);
-      if (!target || target.health === 'failed') continue;
-      const incoming = displacedTotal * alloc.share;
-      target.loadRps += incoming;
-      target.utilization = Math.min(1.5, target.loadRps / target.config.capacityRps);
-      if (target.utilization > state.baseConfig.overloadThreshold) {
-        target.health = 'overloaded';
-      }
+      if (!target || target.config.id === failed.config.id || target.health === 'failed') continue;
+      target.loadRps += displacedTotal * alloc.share;
     }
-    if (failureTypeKillsRegion(live.failureType)) failed.loadRps = 0;
+  } else if (failed && live.failureType === 'traffic_spike') {
+    failed.loadRps = (regionLoads[failed.config.id] ?? 0) * 2;
+  }
+
+  for (const region of regions) {
+    const effectiveCapacity = Math.max(region.config.capacityRps, 1);
+    region.utilization = Math.min(1.5, region.loadRps / effectiveCapacity);
+    if (region.config.id !== failed?.config.id && region.utilization > state.baseConfig.overloadThreshold) {
+      region.health = 'overloaded';
+    }
   }
 
   const metricsHistory = [
@@ -172,6 +185,21 @@ function currentFailedRps(regions: RegionRuntime[], state: AppState): number {
   return preFailureLoadOf(state, failed[0].config.id);
 }
 
+const LOCAL_EXPERIMENTS_KEY = 'wind-tunnel-experiments';
+
+function readLocalExperiments(): Array<Record<string, unknown>> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(LOCAL_EXPERIMENTS_KEY) ?? '[]');
+    return Array.isArray(value) ? value as Array<Record<string, unknown>> : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalExperiments(rows: Array<Record<string, unknown>>): void {
+  localStorage.setItem(LOCAL_EXPERIMENTS_KEY, JSON.stringify(rows.slice(-100)));
+}
+
 export const useApp = create<AppState>((set, get) => ({
   page: 'overview',
   setPage: (p) => set({ page: p }),
@@ -221,6 +249,11 @@ export const useApp = create<AppState>((set, get) => ({
         latencyPenalty: 1,
       };
       const regions = [...s.regions, runtime];
+      const { regionLoads } = computeInitialRouting(regions, s.groups, s.baseConfig.totalTrafficRps);
+      regions.forEach((region) => {
+        region.loadRps = regionLoads[region.config.id] ?? 0;
+        region.utilization = Math.min(1, region.loadRps / Math.max(region.config.capacityRps, 1));
+      });
       return {
         regions,
         baseConfig: { ...s.baseConfig, regions },
@@ -238,6 +271,11 @@ export const useApp = create<AppState>((set, get) => ({
             }
           : r,
       );
+      const { regionLoads } = computeInitialRouting(regions, s.groups, s.baseConfig.totalTrafficRps);
+      regions.forEach((region) => {
+        region.loadRps = regionLoads[region.config.id] ?? 0;
+        region.utilization = Math.min(1, region.loadRps / Math.max(region.config.capacityRps, 1));
+      });
       return { regions, baseConfig: { ...s.baseConfig, regions } };
     }),
 
@@ -288,12 +326,6 @@ export const useApp = create<AppState>((set, get) => ({
     });
 
     // Compute the intelligent allocation for the displaced load.
-    const displacedGroups = state.groups.filter((g) => {
-      const home = state.regions
-        .filter((r) => r.health !== 'failed' && r.config.id !== failedRegionId)
-        .sort((a, b) => a.config.latencyToGroups[g.id] - b.config.latencyToGroups[g.id])[0];
-      return home?.config.id === failedRegionId;
-    });
     let lastDecision = state.lastDecision;
     if (scenario.failureType !== 'traffic_spike') {
       const displacedByGroup: Record<string, number> = {};
@@ -403,10 +435,9 @@ export const useApp = create<AppState>((set, get) => ({
       strategy: arm.strategy,
       result: arm.result as unknown as Record<string, unknown>,
     }));
-    if (!supabase) return;
-    const { error } = await supabase.from('strategy_runs').insert(rows);
-    if (error) console.error('persist comparison failed', error.message);
     const experimentRows = comparison.arms.map((arm) => ({
+      id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
       scenario: state.scenario as unknown as Record<string, unknown>,
       result: arm.result as unknown as Record<string, unknown>,
       strategy: arm.strategy,
@@ -418,6 +449,12 @@ export const useApp = create<AppState>((set, get) => ({
       recovery_time: arm.result.totals.recoveryTimeS ?? 0,
       additional_cost: arm.result.totals.overflowCost,
     }));
+    const localRows = readLocalExperiments();
+    saveLocalExperiments([...localRows, ...experimentRows]);
+    set({ experiments: [...localRows, ...experimentRows].slice(-100) });
+    if (!supabase) return;
+    const { error } = await supabase.from('strategy_runs').insert(rows);
+    if (error) console.error('persist comparison failed', error.message);
     const { error: err2 } = await supabase.from('experiments').insert(experimentRows);
     if (err2) console.error('persist experiments failed', err2.message);
   },
@@ -428,7 +465,10 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadExperiments: async () => {
-    if (!supabase) return;
+    if (!supabase) {
+      set({ experiments: readLocalExperiments() });
+      return;
+    }
     const { data, error } = await supabase
       .from('experiments')
       .select('*')

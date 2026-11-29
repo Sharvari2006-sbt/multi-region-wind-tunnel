@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Play } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from 'recharts';
-import { useApp } from '@/store';
 import { PageHeader } from '@/components/AppShell';
 import { EmptyState } from '@/components/ui';
-import { SAMPLE_REGIONS } from '@/simulation/config';
+import { useApp } from '@/store';
 import type { PlannerInput, PlannerResult } from '@/simulation/planner';
 
 export function PlannerPage() {
   const groups = useApp((s) => s.groups);
+  const regions = useApp((s) => s.regions);
   const runPlannerNow = useApp((s) => s.runPlannerNow);
   const result = useApp((s) => s.plannerResult);
 
@@ -20,7 +20,7 @@ export function PlannerPage() {
 
   const run = () => {
     const input: PlannerInput = {
-      regions: SAMPLE_REGIONS,
+      regions: regions.map((region) => region.config),
       groups,
       weights: { latency: wLatency, capacity: wCapacity, cost: wCost },
       totalTrafficRps,
@@ -32,7 +32,7 @@ export function PlannerPage() {
 
   const utilData = result
     ? Object.entries(result.regionUtilization).map(([id, u]) => ({
-        name: SAMPLE_REGIONS.find((r) => r.id === id)?.name ?? id,
+        name: regions.find((r) => r.config.id === id)?.config.name ?? id,
         utilization: +(u * 100).toFixed(1),
       }))
     : [];
@@ -130,7 +130,7 @@ export function PlannerPage() {
                     <tr key={a.groupId} className="border-t border-navy-700/50">
                       <td className="table-cell">{groups.find((g) => g.id === a.groupId)?.name}</td>
                       <td className="table-cell font-medium text-accent">
-                        {SAMPLE_REGIONS.find((r) => r.id === a.regionId)?.name}
+                        {regions.find((r) => r.config.id === a.regionId)?.config.name ?? a.regionId}
                       </td>
                       <td className="table-cell font-mono">{a.latency.toFixed(0)} ms</td>
                       <td className="table-cell font-mono">{a.score.toFixed(3)}</td>
@@ -174,8 +174,8 @@ export function PlannerPage() {
           <thead>
             <tr>
               <th className="table-head">Group</th>
-              {SAMPLE_REGIONS.map((r) => (
-                <th key={r.id} className="table-head">{r.name}</th>
+              {regions.map((r) => (
+                <th key={r.config.id} className="table-head">{r.config.name}</th>
               ))}
             </tr>
           </thead>
@@ -183,9 +183,9 @@ export function PlannerPage() {
             {groups.map((g) => (
               <tr key={g.id} className="border-t border-navy-700/50">
                 <td className="table-cell">{g.name}</td>
-                {SAMPLE_REGIONS.map((r) => (
-                  <td key={r.id} className="table-cell font-mono">
-                    {r.latencyToGroups[g.id]}
+                {regions.map((r) => (
+                  <td key={r.config.id} className="table-cell font-mono">
+                    {r.config.latencyToGroups[g.id]}
                   </td>
                 ))}
               </tr>
