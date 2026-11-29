@@ -278,7 +278,14 @@ export const useApp = create<AppState>((set, get) => ({
   updateGroup: (id, patch) =>
     set((s) => {
       const groups = s.groups.map((g) => (g.id === id ? { ...g, ...patch } : g));
-      return { groups, baseConfig: { ...s.baseConfig, groups } };
+      const baseConfig = { ...s.baseConfig, groups };
+      const { regionLoads } = computeInitialRouting(s.regions, groups, baseConfig.totalTrafficRps);
+      const regions = s.regions.map((r) => ({
+        ...r,
+        loadRps: regionLoads[r.config.id] ?? 0,
+        utilization: Math.min(1, (regionLoads[r.config.id] ?? 0) / Math.max(r.config.capacityRps, 1)),
+      }));
+      return { groups, regions, baseConfig: { ...baseConfig, regions } };
     }),
 
   startFailure: () => {
@@ -333,7 +340,11 @@ export const useApp = create<AppState>((set, get) => ({
           displacedByGroup[g.id] = g.trafficShare * scenario.totalTrafficRps;
         }
       }
-      const { decision } = intelligentFailoverForUI(state, regions, displacedByGroup);
+      const { decision } = intelligentFailoverForUI(
+        state,
+        regions.filter((r) => r.config.id !== failedRegionId),
+        displacedByGroup,
+      );
       lastDecision = decision;
     }
 

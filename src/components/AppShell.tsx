@@ -39,13 +39,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-20 flex w-60 flex-col border-r border-navy-700/70 bg-navy-900/80 backdrop-blur">
-        <div className="flex items-center gap-2 border-b border-navy-700/70 px-4 py-4">
-          <div className="rounded-md bg-sky-500/15 p-2">
-            <Activity className="h-5 w-5 text-accent" />
+      <aside className="fixed inset-y-0 left-0 z-20 flex w-60 flex-col border-r border-slate-200 bg-white/90 backdrop-blur">
+        <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-4">
+          <div className="rounded-md bg-sky-100 p-2">
+            <Activity className="h-5 w-5 text-sky-600" />
           </div>
           <div>
-            <div className="text-sm font-semibold text-white">Wind Tunnel</div>
+            <div className="text-sm font-semibold text-slate-900">Wind Tunnel</div>
             <div className="text-xs text-slate-500">Multi-Region Cloud Lab</div>
           </div>
         </div>
@@ -56,8 +56,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setPage(id)}
               className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ${
                 page === id
-                  ? 'bg-sky-500/15 font-medium text-sky-300'
-                  : 'text-slate-400 hover:bg-navy-800 hover:text-slate-200'
+                  ? 'bg-sky-100 font-medium text-sky-700'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -65,19 +65,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           ))}
         </nav>
-        <div className="border-t border-navy-700/70 p-4 text-xs text-slate-500">
+        <div className="border-t border-slate-200 p-4 text-xs text-slate-500">
           <div className="flex items-center justify-between">
             <span>Regions</span>
-            <span className="font-mono text-slate-300">
+            <span className="font-mono text-slate-700">
               {healthy} healthy / {failed} failed
             </span>
           </div>
           <div className="mt-2 flex items-center justify-between">
             <span>Sim clock</span>
-            <span className="font-mono text-slate-300">{live.t}s</span>
+            <span className="font-mono text-slate-700">{live.t}s</span>
           </div>
           {live.failureActive && (
-            <div className="mt-2 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-rose-400">
+            <div className="mt-2 rounded border border-rose-300 bg-rose-50 px-2 py-1 text-rose-700">
               Failure active: {live.failureType}
             </div>
           )}
@@ -92,8 +92,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
       <div>
-        <h1 className="text-xl font-semibold text-white">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-400">{subtitle}</p>}
+        <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
+        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>

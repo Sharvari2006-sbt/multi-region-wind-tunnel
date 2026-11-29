@@ -2,10 +2,10 @@ import type { HealthState } from '@/simulation/types';
 
 export function HealthBadge({ health }: { health: HealthState }) {
   const map: Record<HealthState, { label: string; cls: string }> = {
-    healthy: { label: 'Healthy', cls: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' },
-    overloaded: { label: 'Overloaded', cls: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
-    failed: { label: 'Failed', cls: 'bg-rose-500/15 text-rose-400 border-rose-500/30' },
-    recovering: { label: 'Recovering', cls: 'bg-sky-500/15 text-sky-400 border-sky-500/30' },
+    healthy: { label: 'Healthy', cls: 'bg-emerald-100 text-emerald-700 border-emerald-300' },
+    overloaded: { label: 'Overloaded', cls: 'bg-amber-100 text-amber-700 border-amber-300' },
+    failed: { label: 'Failed', cls: 'bg-rose-100 text-rose-700 border-rose-300' },
+    recovering: { label: 'Recovering', cls: 'bg-sky-100 text-sky-700 border-sky-300' },
   };
   const { label, cls } = map[health];
   return (
@@ -28,11 +28,11 @@ export function StatCard({
   tone?: 'default' | 'success' | 'warning' | 'danger' | 'accent';
 }) {
   const toneCls = {
-    default: 'text-white',
-    success: 'text-emerald-400',
-    warning: 'text-amber-400',
-    danger: 'text-rose-400',
-    accent: 'text-accent',
+    default: 'text-slate-900',
+    success: 'text-emerald-600',
+    warning: 'text-amber-600',
+    danger: 'text-rose-600',
+    accent: 'text-sky-600',
   }[tone];
   return (
     <div className="card p-4">
@@ -48,14 +48,14 @@ export function UtilBar({ value, threshold = 0.9 }: { value: number; threshold?:
   const color =
     value >= 1 ? 'bg-rose-500' : value >= threshold ? 'bg-amber-500' : 'bg-emerald-500';
   return (
-    <div className="h-2 w-full overflow-hidden rounded-full bg-navy-700">
+    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
       <div className={`h-full rounded-full transition-all duration-500 ${color}`} style={{ width: `${pct}%` }} />
     </div>
   );
 }
 
 export function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h2 className="text-lg font-semibold text-white">{children}</h2>;
+  return <h2 className="text-lg font-semibold text-slate-900">{children}</h2>;
 }
 
 export function EmptyState({ message }: { message: string }) {

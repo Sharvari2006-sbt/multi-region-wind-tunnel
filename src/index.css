@@ -67,6 +67,8 @@ body {
   }
 }
 
+/* Legacy dark-theme utility aliases, remapped to the light palette so older
+   markup keeps working without a sweep of every className. */
 .bg-navy-950 { background-color: #f8fafc; }
 .bg-navy-900 { background-color: #ffffff; }
 .bg-navy-800 { background-color: #f1f5f9; }
@@ -90,4 +92,19 @@ body {
   border: 1px solid #cbd5e1 !important;
   border-radius: 6px !important;
   color: #1e293b !important;
+}
+.recharts-tooltip-label {
+  color: #334155 !important;
+}
+.recharts-tooltip-item {
+  color: #475569 !important;
+}
+
+/* Light-theme chart grid and axis colors. */
+.recharts-cartesian-grid line {
+  stroke: #e2e8f0 !important;
+}
+.recharts-cartesian-grid-horizontal line,
+.recharts-cartesian-grid-vertical line {
+  stroke: #e2e8f0 !important;
 }

@@ -1,13 +1,16 @@
 import { useState } from 'react';
-import { Save, Check } from 'lucide-react';
+import { Save, Check, Server } from 'lucide-react';
 import { useApp } from '@/store';
 import { PageHeader } from '@/components/AppShell';
+import { HealthBadge } from '@/components/ui';
 
 export function SettingsPage() {
   const baseConfig = useApp((s) => s.baseConfig);
   const groups = useApp((s) => s.groups);
+  const regions = useApp((s) => s.regions);
   const updateGroup = useApp((s) => s.updateGroup);
   const resetSim = useApp((s) => s.resetSim);
+  const setPage = useApp((s) => s.setPage);
 
   const [healthCheck, setHealthCheck] = useState(baseConfig.healthCheckIntervalS);
   const [failoverDelay, setFailoverDelay] = useState(baseConfig.failoverDelayS);
@@ -30,11 +33,13 @@ export function SettingsPage() {
     setTimeout(() => setSaved(false), 2000);
   };
 
+  const totalShare = groups.reduce((s, g) => s + g.trafficShare, 0);
+
   return (
     <div>
       <PageHeader
         title="Settings"
-        subtitle="Simulation engine parameters and priority policy. These feed directly into the optimizer and failure engine."
+        subtitle="Simulation engine parameters, user group policy and region fleet overview. Changes propagate to every panel immediately."
       />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -107,11 +112,16 @@ export function SettingsPage() {
         </div>
 
         <div className="card p-4">
-          <span className="card-title">User Groups & Priority Policy</span>
+          <div className="flex items-center justify-between">
+            <span className="card-title">User Groups & Priority Policy</span>
+            <span className={`text-xs font-medium ${Math.abs(totalShare - 1) < 0.001 ? 'text-emerald-600' : 'text-amber-600'}`}>
+              shares sum: {(totalShare * 100).toFixed(0)}%
+            </span>
+          </div>
           <div className="mt-4 space-y-4">
             {groups.map((g) => (
-              <div key={g.id} className="rounded-md border border-navy-700/70 p-3">
-                <div className="mb-2 text-sm font-medium text-white">{g.name}</div>
+              <div key={g.id} className="rounded-md border border-slate-200 p-3">
+                <div className="mb-2 text-sm font-medium text-slate-800">{g.name}</div>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
                     <label className="label">Traffic share</label>
@@ -149,13 +159,48 @@ export function SettingsPage() {
                 </div>
               </div>
             ))}
+            {groups.length === 0 && (
+              <p className="text-sm text-slate-500">No user groups configured.</p>
+            )}
+            <p className="text-xs text-slate-500">
+              Traffic shares should sum to 1.0. Group changes immediately recalculate routing across all regions.
+            </p>
           </div>
         </div>
       </div>
 
       <div className="card mt-6 p-4">
+        <div className="flex items-center justify-between">
+          <span className="card-title">Region Fleet</span>
+          <button className="btn-ghost !py-1 !px-3 text-xs" onClick={() => setPage('regions')}>
+            <Server className="h-3.5 w-3.5" /> Manage regions
+          </button>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {regions.map((r) => (
+            <div key={r.config.id} className="rounded-md border border-slate-200 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-slate-800">{r.config.name}</span>
+                <HealthBadge health={r.health} />
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-1 text-xs text-slate-500">
+                <span>{r.config.capacityRps.toLocaleString()} rps</span>
+                <span>{r.config.serverCount} servers</span>
+                <span>${r.config.monthlyCost.toLocaleString()}/mo</span>
+                <span>{groups.length} group links</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          {regions.length} region(s) active. Every region defines latency to each user group and is used by the
+          planner, optimizer and failure simulator.
+        </p>
+      </div>
+
+      <div className="card mt-6 p-4">
         <span className="card-title">Research Context</span>
-        <p className="mt-2 max-w-4xl text-sm leading-relaxed text-slate-300">
+        <p className="mt-2 max-w-4xl text-sm leading-relaxed text-slate-600">
           This platform evaluates the research question: can capacity-aware and user-impact-aware
           traffic redistribution across multiple cloud regions reduce latency violations, request
           failures and recovery costs compared with conventional fixed failover? Every experiment

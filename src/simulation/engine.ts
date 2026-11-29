@@ -93,7 +93,11 @@ function decisionFor(
       }),
     };
   }
-  const { decision, output } = intelligentFailoverDecision(config, regions, displacedByGroup);
+  const { decision, output } = intelligentFailoverDecision(
+    config,
+    regions.filter((region) => region.config.id !== homeRegionId),
+    displacedByGroup,
+  );
   return {
     decision,
     solverInfo: {
