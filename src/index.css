@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-navy-950 text-slate-200 antialiased;
+  font-feature-settings: 'tnum' 1;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-navy-700 rounded-full;
+}
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-navy-600;
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border border-navy-700/70 bg-navy-900/60 backdrop-blur-sm;
+  }
+  .card-header {
+    @apply flex items-center justify-between border-b border-navy-700/70 px-4 py-3;
+  }
+  .card-title {
+    @apply text-sm font-semibold tracking-wide text-slate-200;
+  }
+  .stat-value {
+    @apply text-2xl font-semibold text-white tabular-nums;
+  }
+  .stat-label {
+    @apply text-xs font-medium uppercase tracking-wider text-slate-400;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn bg-sky-600 text-white hover:bg-sky-500;
+  }
+  .btn-danger {
+    @apply btn bg-rose-600 text-white hover:bg-rose-500;
+  }
+  .btn-ghost {
+    @apply btn border border-navy-600 bg-transparent text-slate-300 hover:bg-navy-800 hover:text-white;
+  }
+  .input {
+    @apply w-full rounded-md border border-navy-600 bg-navy-800/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium uppercase tracking-wider text-slate-400;
+  }
+  .table-head {
+    @apply px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-400;
+  }
+  .table-cell {
+    @apply px-3 py-2 text-sm text-slate-200;
+  }
+}
+
+.recharts-default-tooltip {
+  background-color: rgba(15, 23, 42, 0.95) !important;
+  border: 1px solid rgba(51, 65, 85, 0.8) !important;
+  border-radius: 6px !important;
+}
