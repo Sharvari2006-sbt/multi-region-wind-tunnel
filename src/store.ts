@@ -403,6 +403,7 @@ export const useApp = create<AppState>((set, get) => ({
       strategy: arm.strategy,
       result: arm.result as unknown as Record<string, unknown>,
     }));
+    if (!supabase) return;
     const { error } = await supabase.from('strategy_runs').insert(rows);
     if (error) console.error('persist comparison failed', error.message);
     const experimentRows = comparison.arms.map((arm) => ({
@@ -427,6 +428,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   loadExperiments: async () => {
+    if (!supabase) return;
     const { data, error } = await supabase
       .from('experiments')
       .select('*')
