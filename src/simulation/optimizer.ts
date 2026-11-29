@@ -14,7 +14,8 @@
  * rerouted traffic before the region becomes overloaded.
  *
  * Decision variables: x[g][r] >= 0, the fraction of group g's displaced
- * demand routed to region r, with sum_r x[g][r] = 1.
+ * demand routed to region r, with sum_r x[g][r] <= 1 (rows may sum below 1
+ * when demand cannot be fully placed; the shortfall is rejected/unserved).
  *
  * Objective (minimised):
  *
@@ -39,7 +40,7 @@
  *     region (regions with a cheap overflow multiplier win ties).
  *
  * Constraints:
- *   (C1) sum_r x[g][r] = 1                 for every group  (all demand placed)
+ *   (C1) sum_r x[g][r] <= 1                for every group (rows may be short)
  *   (C2) sum_g d_g * x[g][r] <= c_r        for every region (hard capacity)
  *
  * ---------------------------------------------------------------------------
@@ -100,6 +101,17 @@ function clamp(v: number, lo: number, hi: number) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+function loadOf(
+  region: RegionRuntime,
+  allocation: Record<string, Record<string, number>>,
+  groups: UserGroupConfig[],
+  demand: Record<string, number>,
+): number {
+  let sum = 0;
+  for (const g of groups) sum += demand[g.id] * (allocation[g.id]?.[region.config.id] ?? 0);
+  return sum;
+}
+
 /** Project a group's allocation vector onto the simplex (sums to 1, non-negative). */
 function projectSimplex(vec: number[]): number[] {
   const n = vec.length;
@@ -117,9 +129,13 @@ function projectSimplex(vec: number[]): number[] {
 /**
  * Enforce hard capacity (C2): for any region whose allocated load exceeds its
  * residual capacity, cut the overflow proportionally from each group and move
- * that demand to the group's next-cheapest regions with room. Group rows are
- * clamped to sum <= 1; demand that cannot be placed anywhere stays
- * unallocated (rejected) rather than violating a region's capacity.
+ * that demand to the group's next-cheapest regions with room. Demand that
+ * cannot be placed anywhere stays unallocated (rejected) rather than
+ * violating a region's capacity.
+ *
+ * This function is idempotent: running it again on already-feasible
+ * allocations is a no-op. It is pure in the sense that it only mutates the
+ * `allocation` argument (no other state).
  */
 function enforceCapacity(
   allocation: Record<string, Record<string, number>>,
@@ -133,7 +149,7 @@ function enforceCapacity(
   const rowSum = (g: string) =>
     regionIds.reduce((s, r) => s + Math.max(0, allocation[g][r] ?? 0), 0);
 
-  for (let pass = 0; pass < 8; pass++) {
+  for (let pass = 0; pass < 16; pass++) {
     let anyOverflow = false;
     for (const region of regions) {
       const rid = region.config.id;
@@ -141,13 +157,21 @@ function enforceCapacity(
       const load = loadOf(region, allocation, groups, demand);
       if (load <= cap + EPS) continue;
       anyOverflow = true;
+      // Fraction of this region's load that must be removed to hit capacity.
       const frac = 1 - cap / Math.max(load, EPS);
       const removed: Record<string, number> = {};
       for (const g of groups) {
-        const take = demand[g.id] * Math.max(0, allocation[g.id][rid] ?? 0) * frac;
-        allocation[g.id][rid] = (allocation[g.id][rid] ?? 0) - take / Math.max(demand[g.id], EPS);
+        const currentShare = Math.max(0, allocation[g.id][rid] ?? 0);
+        const take = demand[g.id] * currentShare * frac;
+        if (take <= EPS) {
+          removed[g.id] = 0;
+          continue;
+        }
+        // Reduce this group's share on this region (in fraction-of-demand units).
+        allocation[g.id][rid] = Math.max(0, currentShare - take / Math.max(demand[g.id], EPS));
         removed[g.id] = take;
       }
+      // Redistribute removed volume to next-best regions with room.
       for (const g of groups) {
         let remaining = removed[g.id];
         if (remaining <= EPS) continue;
@@ -158,13 +182,15 @@ function enforceCapacity(
           if (remaining <= EPS) break;
           const tRegion = regions.find((r) => r.config.id === t)!;
           const room = Math.max(residual[t] - loadOf(tRegion, allocation, groups, demand), 0);
-          // never push a group's row past 1
+          if (room <= EPS) continue;
+          // Never push a group's row past 1 (can't allocate more than its demand).
           const rowHeadroom = Math.max(0, 1 - rowSum(g.id)) * demand[g.id];
           const move = Math.min(remaining, room, rowHeadroom);
           if (move <= EPS) continue;
           allocation[g.id][t] = (allocation[g.id][t] ?? 0) + move / Math.max(demand[g.id], EPS);
           remaining -= move;
         }
+        // any leftover `remaining` is dropped (rejected) — it cannot be placed.
       }
     }
     if (!anyOverflow) break;
@@ -182,17 +208,30 @@ function enforceCapacity(
       allocation[g.id][rid] = Math.max(0, (allocation[g.id][rid] ?? 0) * (1 - frac));
     }
   }
+  // Final row-sum clamp: never let a group's allocations exceed its demand.
+  for (const g of groups) {
+    const sum = rowSum(g.id);
+    if (sum <= 1 + EPS) continue;
+    const scale = 1 / sum;
+    for (const r of regionIds) {
+      allocation[g.id][r] = Math.max(0, (allocation[g.id][r] ?? 0) * scale);
+    }
+  }
 }
 
-function loadOf(
-  region: RegionRuntime,
+/** Total demand placed across all regions, in rps. */
+function placedTotal(
   allocation: Record<string, Record<string, number>>,
   groups: UserGroupConfig[],
   demand: Record<string, number>,
 ): number {
-  let sum = 0;
-  for (const g of groups) sum += demand[g.id] * (allocation[g.id]?.[region.config.id] ?? 0);
-  return sum;
+  let placed = 0;
+  for (const g of groups) {
+    for (const r of Object.keys(allocation[g.id] ?? {})) {
+      placed += Math.max(0, allocation[g.id][r]) * demand[g.id];
+    }
+  }
+  return placed;
 }
 
 export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
@@ -220,11 +259,7 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
   const priorityWeight = (g: UserGroupConfig): number =>
     1 + g.criticalShare * (1 / Math.max(criticalReservation, 0.05));
 
-  // Effective per-region usable capacity for non-critical vs critical traffic.
-  const usableFor = (r: string, critical: boolean): number => {
-    const cap = Math.max(residual[r], 0);
-    return critical ? cap : cap * (1 - criticalReservation);
-  };
+  const totalDemand = groupIds.reduce((s, g) => s + demand[g], 0);
 
   // ---- initial feasible solution: latency-optimal, then capacity-corrected.
   // Rows with zero residual capacity start at zero (a full simplex projection
@@ -248,29 +283,28 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
     let latencyTerm = 0;
     for (const g of groups) {
       for (const r of regionIds) {
-        const x = alloc[g.id][r];
+        const x = Math.max(0, alloc[g.id][r] ?? 0);
         if (x <= 0) continue;
-        const region = regions.find((x2) => x2.config.id === r)!;
-        const slo = groups.find((g2) => g2.id === g.id)!.latencySloMs;
-        latencyTerm += priorityWeight(g) * x * (lat(g.id, r) / slo);
+        latencyTerm += priorityWeight(g) * x * (lat(g.id, r) / g.latencySloMs);
       }
     }
     let overloadTerm = 0;
-    let rejected = 0;
     for (const r of regionIds) {
-      const load = loadOf(regions.find((x) => x.config.id === r)!, alloc, groups, demand);
+      const region = regions.find((x) => x.config.id === r)!;
+      const load = loadOf(region, alloc, groups, demand);
       const cap = residual[r];
       if (load > cap) {
         overloadTerm += Math.pow((load - cap) / Math.max(cap, 1), 2);
-        rejected += load - cap;
       }
     }
+    const placed = placedTotal(alloc, groups, demand);
+    const rejected = Math.max(0, totalDemand - placed);
     let costTerm = 0;
     for (const r of regionIds) {
-      const load = loadOf(regions.find((x) => x.config.id === r)!, alloc, groups, demand);
+      const region = regions.find((x) => x.config.id === r)!;
+      const load = loadOf(region, alloc, groups, demand);
       costTerm += (load / 1_000_000) * overflowCostPerMillion[r] * 3600;
     }
-    const totalDemand = groupIds.reduce((s, g) => s + demand[g], 0);
     return (
       weights.latency * latencyTerm +
       weights.overload * overloadTerm +
@@ -278,8 +312,6 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
       weights.cost * (costTerm / 100)
     );
   };
-
-  const totalDemand = groupIds.reduce((s, g) => s + demand[g], 0);
 
   let current = objectiveOf(allocation);
   const objectiveTrace: number[] = [current];
@@ -304,29 +336,44 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
       }
       // Normalise gradient scale so steps are comparable across scenarios.
       const maxGrad = Math.max(...Object.values(grad).map((v) => Math.abs(v)), EPS);
-      const candidate: Record<string, number> = {};
-      for (const r of regionIds) {
-        candidate[r] = allocation[g.id][r] - step * (grad[r] / maxGrad);
-      }
-      // Backtracking line search on this group's row: accept the projected
-      // candidate only if it does not worsen the global objective; otherwise
-      // halve the step until it does or the step collapses.
+
+      // Backtracking line search on this group's row: try the projected
+      // candidate; if it improves the global objective, commit the FULL
+      // capacity-corrected trial row for every group (so the enforceCapacity
+      // corrections applied to other rows are not lost). Otherwise halve the
+      // step until it does or the step collapses.
       let localStep = 1;
       let accepted = false;
       while (localStep > 1e-4) {
+        // Build a candidate row for group g using the current step fraction.
+        const candidateRow: Record<string, number> = {};
+        for (const r of regionIds) {
+          const fullStepVal = allocation[g.id][r] - step * (grad[r] / maxGrad);
+          const fracStepVal = allocation[g.id][r] - localStep * step * (grad[r] / maxGrad);
+          candidateRow[r] = fracStepVal;
+          void fullStepVal;
+        }
+        // Build a full trial allocation = copy of current + candidate row.
         const trial: Record<string, Record<string, number>> = {};
         for (const g2 of groups) trial[g2.id] = { ...allocation[g2.id] };
-        for (const r of regionIds) {
-          trial[g.id][r] = candidate[r] - (1 - localStep) * step * (grad[r] / maxGrad);
-        }
+        for (const r of regionIds) trial[g.id][r] = candidateRow[r];
+        // Project this group's row onto the simplex.
         const projected = projectSimplex(regionIds.map((r) => trial[g.id][r] ?? 0));
         regionIds.forEach((r, i) => {
           trial[g.id][r] = projected[i];
         });
+        // Enforce capacity across the WHOLE trial (may trim other rows too).
         enforceCapacity(trial, groups, regions, demand, residual, lat);
         const trialObj = objectiveOf(trial);
         if (trialObj <= current + 1e-9) {
-          for (const r of regionIds) allocation[g.id][r] = trial[g.id][r];
+          // Commit the entire trial allocation, not just group g's row, so the
+          // capacity corrections enforceCapacity applied to other groups are
+          // preserved. This is the fix for the capacity-violation bug: the old
+          // code only copied group g's row and discarded the corrections that
+          // had been applied to the other rows, reintroducing violations.
+          for (const g2 of groups) {
+            for (const r of regionIds) allocation[g2.id][r] = trial[g2.id][r];
+          }
           current = trialObj;
           accepted = true;
           moved = true;
@@ -334,18 +381,47 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
         }
         localStep *= 0.5;
       }
-      if (!accepted) {
-        // keep the incumbent row
-      }
+      void accepted;
     }
 
-    const next = current;
-    objectiveTrace.push(next);
+    objectiveTrace.push(current);
     if (!moved) break;
-    if (it > 30 && Math.abs(objectiveTrace[it - 10] - next) < 1e-7) break;
+    if (it > 30 && Math.abs(objectiveTrace[it - 10] - current) < 1e-7) break;
   }
 
-  const rejectedTotal = Math.max(0, totalDemand - Math.min(totalDemand, regionIds.reduce((s, r) => s + Math.max(residual[r], 0), 0)));
+  // Greedy fill: place any remaining unallocated demand (rows summing < 1)
+  // into regions with spare capacity, lowest-latency first. This ensures all
+  // available capacity is used before demand is rejected — the gradient
+  // descent can leave small amounts unplaced when rejecting is marginally
+  // cheaper than routing to a far region, but the hard constraint we care
+  // about is capacity, not latency optimality.
+  for (const g of groups) {
+    const rowTotal = regionIds.reduce((s, r) => s + Math.max(0, allocation[g.id][r] ?? 0), 0);
+    let leftover = Math.max(0, 1 - rowTotal);
+    if (leftover <= EPS) continue;
+    const targets = regionIds
+      .filter((r) => residual[r] > 0)
+      .sort((a, b) => lat(g.id, a) - lat(g.id, b));
+    for (const t of targets) {
+      if (leftover <= EPS) break;
+      const tRegion = regions.find((r) => r.config.id === t)!;
+      const room = Math.max(residual[t] - loadOf(tRegion, allocation, groups, demand), 0);
+      if (room <= EPS) continue;
+      const addRps = Math.min(leftover * demand[g.id], room);
+      allocation[g.id][t] = (allocation[g.id][t] ?? 0) + addRps / Math.max(demand[g.id], EPS);
+      leftover -= addRps / Math.max(demand[g.id], EPS);
+    }
+  }
+
+  // Final guarantee: enforce capacity on the returned allocation. This is a
+  // safety net — the loop above should already produce a feasible allocation,
+  // but this guarantees the hard constraint regardless of floating-point
+  // drift or early termination.
+  enforceCapacity(allocation, groups, regions, demand, residual, lat);
+
+  // Compute rejected as demand that could not be placed (rows sum < 1).
+  const placed = placedTotal(allocation, groups, demand);
+  const rejectedTotal = Math.max(0, totalDemand - placed);
 
   return {
     allocation,
@@ -384,7 +460,8 @@ export function intelligentFailoverDecision(
     overflowCostPerMillion,
   });
 
-  // Collapse per-group matrix into aggregate region shares.
+  // Collapse per-group matrix into aggregate region shares (share of total
+  // displaced traffic routed to each region, 0..1, sums to <= 1).
   const shareAcc: Record<string, number> = {};
   const totalDemand = config.groups.reduce((s, g) => s + displacedByGroup[g.id], 0);
   for (const g of config.groups) {
@@ -424,8 +501,8 @@ export function intelligentFailoverDecision(
       `Capacity-aware optimizer: minimises weighted objective ` +
       `(latency ${config.weights.latency}, failures ${config.weights.failures}, ` +
       `cost ${config.weights.cost}, overload ${config.weights.overload}) subject to hard ` +
-      `residual-capacity constraints. Placed ${totalDemand} rps across ` +
-      `${details.length} backup region(s) in ${output.iterationsUsed} solver iterations.`,
+      `residual-capacity constraints. Placed ${Math.round(totalDemand - output.rejected)} of ${Math.round(totalDemand)} rps across ` +
+      `${details.length} backup region(s) in ${output.iterationsUsed} solver iterations; ${Math.round(output.rejected)} rps rejected to protect capacity.`,
     details,
   };
 
