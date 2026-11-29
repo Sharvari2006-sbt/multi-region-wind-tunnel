@@ -9,7 +9,7 @@ import { OptimizerPage } from '@/pages/OptimizerPage';
 import { ComparisonPage } from '@/pages/ComparisonPage';
 import { AnalyticsPage } from '@/pages/AnalyticsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
-import { makeSimulationConfig, computeInitialRouting } from '@/simulation/config';
+import { makeSimulationConfig } from '@/simulation/config';
 
 function CurrentPage() {
   const page = useApp((s) => s.page);
@@ -37,15 +37,9 @@ function CurrentPage() {
 
 export default function App() {
   useEffect(() => {
-    // Initialize the live deployment from the sample configuration on first load.
     const state = useApp.getState();
     if (state.regions.length > 0) return;
     const fresh = makeSimulationConfig();
-    const { regionLoads } = computeInitialRouting(fresh.regions, fresh.groups, fresh.totalTrafficRps);
-    fresh.regions.forEach((r) => {
-      r.loadRps = regionLoads[r.config.id] ?? 0;
-      r.utilization = Math.min(1, r.loadRps / r.config.capacityRps);
-    });
     useApp.setState({
       regions: fresh.regions,
       groups: fresh.groups,

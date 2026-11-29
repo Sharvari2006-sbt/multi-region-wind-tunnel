@@ -52,7 +52,7 @@ export function OptimizerPage() {
     }
     return intelligentFailoverDecision(
       { ...baseConfig, weights },
-      simulated,
+      simulated.filter((r) => r.config.id !== homeRegionId),
       displacedByGroup,
     );
   }, [regions, baseConfig, weights, displacedByGroup, homeRegionId]);

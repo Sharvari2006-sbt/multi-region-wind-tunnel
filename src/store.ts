@@ -196,13 +196,15 @@ function saveLocalExperiments(rows: Array<Record<string, unknown>>): void {
   localStorage.setItem(LOCAL_EXPERIMENTS_KEY, JSON.stringify(rows.slice(-100)));
 }
 
+const initialConfig = makeSimulationConfig();
+
 export const useApp = create<AppState>((set, get) => ({
   page: 'overview',
   setPage: (p) => set({ page: p }),
 
-  regions: [],
-  groups: [],
-  baseConfig: makeSimulationConfig(),
+  regions: initialConfig.regions.map((r) => ({ ...r, config: { ...r.config, latencyToGroups: { ...r.config.latencyToGroups } } })),
+  groups: initialConfig.groups.map((g) => ({ ...g })),
+  baseConfig: initialConfig,
 
   live: {
     t: 0,
