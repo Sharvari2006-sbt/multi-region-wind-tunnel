@@ -54,7 +54,6 @@ function decisionFor(
   regions: RegionRuntime[],
   displacedByGroup: Record<string, number>,
   homeRegionId: string,
-  rng: () => number,
 ): { decision: StrategyDecision; solverInfo?: unknown } {
   const displacedTotal = Object.values(displacedByGroup).reduce((s, v) => s + v, 0);
   const backups = regions
@@ -113,7 +112,6 @@ export function runSimulation(
 ): SimulationResult {
   const rng = makeRng(scenario.seed);
   const step = baseConfig.stepSeconds;
-  const steadyEnd = 30;
   const failAt = 30;
   const recoverAt = 30 + scenario.durationS;
   const endT = 30 + scenario.durationS + 60;
@@ -130,7 +128,6 @@ export function runSimulation(
       .sort((a, b) => effectiveLatency(a, g.id) - effectiveLatency(b, g.id))[0];
     assignment[g.id] = best?.config.id ?? '';
   }
-  const homeRegionId = assignment[groups[0].id];
 
   // Warm up utilization from initial home loads.
   for (const r of regions) {
@@ -200,8 +197,7 @@ export function runSimulation(
           break;
         case 'server_failure':
           target.serversUp = Math.max(1, target.config.serverCount - scenario.serverCount);
-          target.config.capacityRps = target.config.capacityRps; // capacity scales below
-          target.utilization = Math.min(1, target.loadRps / Math.max(effectiveCapacity(target, config), 1));
+          target.utilization = Math.min(1, target.loadRps / Math.max(effectiveCapacity(target), 1));
           target.health = target.utilization > config.overloadThreshold ? 'overloaded' : 'healthy';
           events.push({
             t,
@@ -286,21 +282,6 @@ export function runSimulation(
     // ---------- 4. routing ----------
     let displacedByGroup: Record<string, number> | null = null;
     let decision: StrategyDecision | null = null;
-    let solverInfo: unknown = undefined;
-
-    const failedRegions = regions.filter((r) => {
-      if (r.health === 'failed') return true;
-      if (failure.type === 'server_failure') return false;
-      return false;
-    });
-    const degradedRegions = regions.filter(
-      (r) =>
-        r.config.id === failure.regionId &&
-        r.latencyPenalty > 1 &&
-        inFailureWindow,
-    );
-    const overloadedHome =
-      regions.find((r) => r.config.id === failure.regionId)!.health === 'overloaded' && inFailureWindow;
 
     const mustReroute =
       detected &&
@@ -326,7 +307,7 @@ export function runSimulation(
         }
       } else if (failure.type === 'server_failure') {
         const target = regions.find((r) => r.config.id === failure.regionId)!;
-        const effectiveCap = effectiveCapacity(target, config);
+        const effectiveCap = effectiveCapacity(target);
         for (const g of groups) {
           if (assignment[g.id] === sourceRegion) {
             const overflowShare = Math.max(
@@ -352,12 +333,8 @@ export function runSimulation(
       const hasDisplaced = Object.values(displacedByGroup).some((v) => v > 0);
       if (hasDisplaced) {
         const src = regions.find((r) => r.config.id === sourceRegion)!;
-        const backups = regions.filter(
-          (r) => r.config.id !== sourceRegion && r.health !== 'failed',
-        );
-        const result = decisionFor(config, regions, displacedByGroup, sourceRegion, rng);
+        const result = decisionFor(config, regions, displacedByGroup, sourceRegion);
         decision = result.decision;
-        solverInfo = result.solverInfo;
         // apply decision: recompute per-region loads
         for (const g of groups) {
           if (displacedByGroup[g.id] > 0) {
@@ -379,7 +356,7 @@ export function runSimulation(
         // failed region gets zero
         if (failure.type === 'region_failure') newLoads[sourceRegion] = 0;
         else if (failure.type === 'server_failure') {
-          const cap = effectiveCapacity(src, config);
+          const cap = effectiveCapacity(src);
           newLoads[sourceRegion] = Math.min(newLoads[sourceRegion] || 0, cap);
         }
         // apply
@@ -393,13 +370,10 @@ export function runSimulation(
 
     // ---------- 5. per-region load -> utilization, failures, latency ----------
     let stepCost = 0;
-    let stepRequests = 0;
     let stepFailed = 0;
-    let stepLatencySum = 0;
-    let stepLatencyCount = 0;
 
     for (const r of regions) {
-      const cap = effectiveCapacity(r, config);
+      const cap = effectiveCapacity(r);
       if (failure.type === 'region_failure' && r.config.id === failure.regionId && inFailureWindow) {
         r.health = 'failed';
         r.utilization = 0;
@@ -418,7 +392,6 @@ export function runSimulation(
       }
       const served = Math.min(r.loadRps, cap);
       const rejected = Math.max(0, r.loadRps - cap);
-      stepRequests += r.loadRps;
       stepFailed += rejected;
       const servedRatio = served / Math.max(r.loadRps, 1);
       overflowCost += (rejected === 0 ? 0 : r.loadRps - served) * 0 + served * 0;
@@ -455,8 +428,6 @@ export function runSimulation(
           }
           const lat = blended / Math.max(shareSum, 1e-9);
           groupLatency.push({ t, groupId: g.id, latency: lat, violationRate: lat > g.latencySloMs ? 1 : 0 });
-          stepLatencySum += lat * gDemand;
-          stepLatencyCount += gDemand;
           if (lat > g.latencySloMs) sloViolations += gDemand;
           if (lat > worstGroupLatency) worstGroupLatency = lat;
         } else if (assigned && assigned.health === 'failed') {
@@ -468,8 +439,6 @@ export function runSimulation(
       }
       const lat = effectiveLatency(assigned, g.id) + queueDelay(assigned, config) + rng() * 6;
       groupLatency.push({ t, groupId: g.id, latency: lat, violationRate: lat > g.latencySloMs ? 1 : 0 });
-      stepLatencySum += lat * gDemand;
-      stepLatencyCount += gDemand;
       latencySum += lat * gDemand;
       latencySamples += gDemand;
       latencySamplesForP95.push(lat);
@@ -524,7 +493,7 @@ export function runSimulation(
   };
 }
 
-function effectiveCapacity(r: RegionRuntime, config: SimulationConfig): number {
+function effectiveCapacity(r: RegionRuntime): number {
   const base = (r.config.capacityRps * r.serversUp) / Math.max(r.config.serverCount, 1);
   return base * (r.health === 'failed' ? 0 : 1);
 }

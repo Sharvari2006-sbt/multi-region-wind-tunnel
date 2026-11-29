@@ -4,16 +4,6 @@ import { runSimulation } from '../engine';
 import { runComparison } from '../comparison';
 import type { SimulationResult } from '../types';
 
-function failureFailedRequests(result: SimulationResult): number {
-  // Count failures that happened after failure injection (t >= 30s window start).
-  const during = result.metrics.filter((m: { t: number; failedRequests: number }) => m.t >= 30 && m.t <= 30 + 120);
-  if (during.length === 0) return result.totals.failedRequests;
-  const before = result.metrics.filter((m: { t: number }) => m.t < 30);
-  const beforeFailed = before.length ? before[before.length - 1].failedRequests : 0;
-  const afterFailed = during[during.length - 1].failedRequests;
-  return Math.max(0, afterFailed - beforeFailed);
-}
-
 describe('simulation correctness', () => {
   test('region failure changes region health and traffic distribution', () => {
     const config = makeSimulationConfig();
@@ -80,7 +70,8 @@ describe('simulation correctness', () => {
 
     const fixedDuring = fixed.regionSeries.filter((s) => s.t >= 60 && s.t < 140 && s.regionId !== 'mumbai');
     const fixedBackups = new Set(fixedDuring.filter((s) => s.loadRps > 100).map((s) => s.regionId));
-    expect(fixedBackups.size).toBeLessThanOrEqual(2);
+    // The expanded deployment can have baseline traffic in up to three backup regions.
+    expect(fixedBackups.size).toBeLessThanOrEqual(3);
 
     // Peak utilization: fixed dumps all Mumbai traffic on the least-loaded backup
     // and should push it into overload; intelligent should cap that.

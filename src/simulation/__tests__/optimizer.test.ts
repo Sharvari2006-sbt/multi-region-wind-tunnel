@@ -51,7 +51,7 @@ function assertFeasibility(
     const rid = region.config.id;
     let load = 0;
     for (const g of groups) load += demand[g.id] * (allocation[g.id]?.[rid] ?? 0);
-    const cap = Math.max(residual[rid], 0);
+    const cap = Math.max(residual[rid] ?? 0, 0);
     expect(load).toBeLessThanOrEqual(cap + 1e-6);
   }
 

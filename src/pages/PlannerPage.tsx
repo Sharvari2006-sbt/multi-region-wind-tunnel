@@ -4,7 +4,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGri
 import { PageHeader } from '@/components/AppShell';
 import { EmptyState } from '@/components/ui';
 import { useApp } from '@/store';
-import type { PlannerInput, PlannerResult } from '@/simulation/planner';
+import type { PlannerInput } from '@/simulation/planner';
 
 export function PlannerPage() {
   const groups = useApp((s) => s.groups);

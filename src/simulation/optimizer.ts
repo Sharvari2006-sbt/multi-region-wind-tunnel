@@ -325,7 +325,7 @@ export function optimizeAllocation(input: OptimizerInput): OptimizerOutput {
       for (const r of regionIds) {
         const region = regions.find((x) => x.config.id === r)!;
         const load = loadOf(region, allocation, groups, demand);
-        const cap = Math.max(residual[r], 0);
+        const cap = Math.max(residual[r] ?? 0, 0);
         const base = priorityWeight(g) * (lat(g.id, r) / g.latencySloMs);
         // d(overload penalty)/d(x) — nonzero only when region is saturated.
         const over = load > cap ? (2 * (load - cap) * demand[g.id]) / Math.max(cap, 1) ** 2 : 0;
@@ -479,7 +479,7 @@ export function intelligentFailoverDecision(
     .map(([regionId, share]) => {
       const region = regions.find((r) => r.config.id === regionId)!;
       const routed = totalDemand * share;
-      const cap = residual[regionId];
+      const cap = residual[regionId] ?? 0;
       const predictedLatency = config.groups.reduce((acc, g) => {
         const xg = output.allocation[g.id][regionId] ?? 0;
         return acc + xg * region.config.latencyToGroups[g.id] * region.latencyPenalty;

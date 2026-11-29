@@ -14,7 +14,7 @@ import {
 } from 'recharts';
 import { useApp } from '@/store';
 import { PageHeader } from '@/components/AppShell';
-import { EmptyState, StatCard } from '@/components/ui';
+import { EmptyState } from '@/components/ui';
 import type { StrategyId } from '@/simulation/types';
 
 const STRATEGY_META: Record<StrategyId, { label: string; color: string }> = {

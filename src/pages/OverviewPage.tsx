@@ -6,8 +6,6 @@ import {
   YAxis,
   Tooltip,
   Legend,
-  BarChart,
-  Bar,
   PieChart,
   Pie,
   Cell,
@@ -40,10 +38,6 @@ export function OverviewPage() {
   const totalCost = regions.reduce((s, r) => s + r.config.monthlyCost, 0);
 
   const distData = regions.map((r) => ({ name: r.config.name, value: Math.round(r.loadRps) }));
-  const utilData = regions.map((r) => ({
-    name: r.config.name,
-    utilization: +(r.utilization * 100).toFixed(1),
-  }));
   const latencyTrend = metricsHistory.map((m) => ({
     t: m.t,
     latency: +m.avgLatency.toFixed(1),

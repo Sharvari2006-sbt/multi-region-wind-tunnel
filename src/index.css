@@ -3,11 +3,11 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 body {
-  @apply bg-navy-950 text-slate-200 antialiased;
+  @apply bg-slate-50 text-slate-800 antialiased;
   font-feature-settings: 'tnum' 1;
 }
 
@@ -16,59 +16,78 @@ body {
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: #e2e8f0;
 }
 ::-webkit-scrollbar-thumb {
-  @apply bg-navy-700 rounded-full;
+  @apply rounded-full bg-slate-300;
 }
 ::-webkit-scrollbar-thumb:hover {
-  @apply bg-navy-600;
+  @apply bg-slate-400;
 }
 
 @layer components {
   .card {
-    @apply rounded-lg border border-navy-700/70 bg-navy-900/60 backdrop-blur-sm;
+    @apply rounded-lg border border-slate-200 bg-white shadow-sm;
   }
   .card-header {
-    @apply flex items-center justify-between border-b border-navy-700/70 px-4 py-3;
+    @apply flex items-center justify-between border-b border-slate-200 px-4 py-3;
   }
   .card-title {
-    @apply text-sm font-semibold tracking-wide text-slate-200;
+    @apply text-sm font-semibold tracking-wide text-slate-800;
   }
   .stat-value {
-    @apply text-2xl font-semibold text-white tabular-nums;
+    @apply text-2xl font-semibold text-slate-900 tabular-nums;
   }
   .stat-label {
-    @apply text-xs font-medium uppercase tracking-wider text-slate-400;
+    @apply text-xs font-medium uppercase tracking-wider text-slate-500;
   }
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply btn bg-sky-600 text-white hover:bg-sky-500;
+    @apply btn bg-sky-600 text-white hover:bg-sky-700;
   }
   .btn-danger {
-    @apply btn bg-rose-600 text-white hover:bg-rose-500;
+    @apply btn bg-rose-600 text-white hover:bg-rose-700;
   }
   .btn-ghost {
-    @apply btn border border-navy-600 bg-transparent text-slate-300 hover:bg-navy-800 hover:text-white;
+    @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 hover:text-slate-900;
   }
   .input {
-    @apply w-full rounded-md border border-navy-600 bg-navy-800/80 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500;
+    @apply w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500;
   }
   .label {
-    @apply mb-1 block text-xs font-medium uppercase tracking-wider text-slate-400;
+    @apply mb-1 block text-xs font-medium uppercase tracking-wider text-slate-500;
   }
   .table-head {
-    @apply px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-400;
+    @apply px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-500;
   }
   .table-cell {
-    @apply px-3 py-2 text-sm text-slate-200;
+    @apply px-3 py-2 text-sm text-slate-700;
   }
 }
 
+.bg-navy-950 { background-color: #f8fafc; }
+.bg-navy-900 { background-color: #ffffff; }
+.bg-navy-800 { background-color: #f1f5f9; }
+.bg-navy-700 { background-color: #e2e8f0; }
+.bg-navy-900\/80 { background-color: rgb(255 255 255 / 0.94); }
+.bg-navy-800\/80 { background-color: rgb(241 245 249 / 0.9); }
+.bg-navy-900\/60 { background-color: rgb(255 255 255 / 0.96); }
+.border-navy-700\/70 { border-color: #e2e8f0; }
+.border-navy-700\/50 { border-color: #e2e8f0; }
+.border-navy-600 { border-color: #cbd5e1; }
+.text-white { color: #0f172a; }
+.text-slate-200 { color: #1e293b; }
+.text-slate-300 { color: #334155; }
+.text-slate-400 { color: #64748b; }
+.text-slate-500 { color: #64748b; }
+.hover\:text-white:hover { color: #0f172a; }
+.btn-primary, .btn-danger { color: #ffffff; }
+
 .recharts-default-tooltip {
-  background-color: rgba(15, 23, 42, 0.95) !important;
-  border: 1px solid rgba(51, 65, 85, 0.8) !important;
+  background-color: rgba(255, 255, 255, 0.98) !important;
+  border: 1px solid #cbd5e1 !important;
   border-radius: 6px !important;
+  color: #1e293b !important;
 }

@@ -137,10 +137,6 @@ function tick(state: AppState, dt: number): Partial<AppState> | null {
   };
 }
 
-function failureTypeKillsRegion(t: string | null): boolean {
-  return t === 'region_failure';
-}
-
 function preFailureLoadOf(state: AppState, regionId: string): number {
   const groups = state.groups.filter((g) => {
     const home = state.regions
