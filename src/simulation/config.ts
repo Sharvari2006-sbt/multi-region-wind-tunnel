@@ -92,7 +92,34 @@ export const SAMPLE_REGIONS: RegionConfig[] = [
   },
 ];
 
-/** Initial steady-state routing: each group homes to its lowest-latency region. */
+/**
+ * Soft routing: every healthy region carries a share of each group's demand,
+ * weighted by a log-linear preference for low latency. This mirrors real
+ * weighted-latency load balancing and guarantees that every region (including
+ * newly added ones) participates in serving traffic and in failover.
+ */
+export const ROUTING_TAU_MS = 60;
+
+export function routingWeight(region: RegionRuntime, groupId: string): number {
+  const lat = Math.max(region.config.latencyToGroups[groupId] * region.latencyPenalty, 1);
+  return Math.exp(-lat / ROUTING_TAU_MS);
+}
+
+/** Fraction of group `groupId`'s demand served by `regionId` among `regions`. */
+export function groupShareAmong(
+  regions: RegionRuntime[],
+  groupId: string,
+  regionId: string,
+): number {
+  if (regions.length === 0) return 0;
+  const total = regions.reduce((s, r) => s + routingWeight(r, groupId), 0);
+  if (total <= 0) return 0;
+  const target = regions.find((r) => r.config.id === regionId);
+  if (!target) return 0;
+  return routingWeight(target, groupId) / total;
+}
+
+/** Initial steady-state routing: latency-weighted distribution across ALL regions. */
 export function computeInitialRouting(
   regions: RegionRuntime[],
   groups: UserGroupConfig[],
@@ -101,17 +128,16 @@ export function computeInitialRouting(
   const regionLoads: Record<string, number> = {};
   regions.forEach((r) => (regionLoads[r.config.id] = 0));
   const assignments: Record<string, string> = {};
+  const healthy = regions.filter((r) => r.health !== 'failed');
   for (const g of groups) {
-    const best = regions
-      .filter((r) => r.health !== 'failed')
-      .sort(
-        (a, b) =>
-          a.config.latencyToGroups[g.id] * a.latencyPenalty -
-          b.config.latencyToGroups[g.id] * b.latencyPenalty,
-      )[0];
-    if (!best) continue;
-    assignments[g.id] = best.config.id;
-    regionLoads[best.config.id] += g.trafficShare * totalTrafficRps;
+    const total = healthy.reduce((s, r) => s + routingWeight(r, g.id), 0);
+    if (total <= 0) continue;
+    const demand = g.trafficShare * totalTrafficRps;
+    for (const r of healthy) {
+      const share = routingWeight(r, g.id) / total;
+      regionLoads[r.config.id] += demand * share;
+      if (!assignments[g.id]) assignments[g.id] = r.config.id;
+    }
   }
   return { regionLoads, assignments };
 }

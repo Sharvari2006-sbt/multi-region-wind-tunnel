@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { supabase } from '@/lib/supabase';
-import { makeSimulationConfig, computeInitialRouting } from '@/simulation/config';
+import { makeSimulationConfig, computeInitialRouting, groupShareAmong } from '@/simulation/config';
 import { runSimulation } from '@/simulation/engine';
 import { runComparison } from '@/simulation/comparison';
 import { runPlanner } from '@/simulation/planner';
@@ -101,7 +101,14 @@ function tick(state: AppState, dt: number): Partial<AppState> | null {
   const decision = state.lastDecision;
 
   if (failed && decision && live.failureType !== 'traffic_spike') {
-    const displacedTotal = regionLoads[failed.config.id] ?? 0;
+    let displacedTotal = regionLoads[failed.config.id] ?? 0;
+    // With soft routing, displaced = sum of each group's failed-region share.
+    if (live.failedRegionId) {
+      displacedTotal = state.groups.reduce(
+        (s, g) => s + groupShareAmong(baselineRegions, g.id, failed.config.id) * g.trafficShare * state.baseConfig.totalTrafficRps,
+        0,
+      );
+    }
     failed.loadRps = 0;
     for (const alloc of decision.allocations) {
       const target = regions.find((r) => r.config.id === alloc.regionId);
@@ -330,21 +337,22 @@ export const useApp = create<AppState>((set, get) => ({
       return copy;
     });
 
-    // Compute the intelligent allocation for the displaced load.
+    // Compute the intelligent allocation for the displaced load. With
+    // latency-weighted routing every region serves some of every group, so
+    // displaced demand = each group's share that was homed on the failed region.
     let lastDecision = state.lastDecision;
     if (scenario.failureType !== 'traffic_spike') {
+      const survivors = regions.filter((r) => r.config.id !== failedRegionId && r.health !== 'failed');
       const displacedByGroup: Record<string, number> = {};
       for (const g of state.groups) {
-        const home = state.regions
-          .filter((r) => r.health !== 'failed')
-          .sort((a, b) => a.config.latencyToGroups[g.id] - b.config.latencyToGroups[g.id])[0];
-        if (home?.config.id === failedRegionId) {
-          displacedByGroup[g.id] = g.trafficShare * scenario.totalTrafficRps;
+        const share = groupShareAmong(state.regions, g.id, failedRegionId);
+        if (share > 0) {
+          displacedByGroup[g.id] = share * g.trafficShare * scenario.totalTrafficRps;
         }
       }
       const { decision } = intelligentFailoverForUI(
         state,
-        regions.filter((r) => r.config.id !== failedRegionId),
+        survivors,
         displacedByGroup,
       );
       lastDecision = decision;
