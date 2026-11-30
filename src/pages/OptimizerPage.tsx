@@ -14,6 +14,7 @@ import { useApp } from '@/store';
 import { PageHeader } from '@/components/AppShell';
 import { EmptyState, StatCard } from '@/components/ui';
 import { intelligentFailoverDecision } from '@/simulation/optimizer';
+import { groupShareAmong } from '@/simulation/config';
 import type { RegionRuntime } from '@/simulation/types';
 
 export function OptimizerPage() {
@@ -27,35 +28,30 @@ export function OptimizerPage() {
   const runOptimizerOnce = useApp((s) => s.runOptimizerOnce);
   const lastResult = useApp((s) => s.lastResult);
 
-  const failedRegion = regions.find((r) => r.config.id === live.failedRegionId);
-  const homeRegionId = scenario.targetRegionId;
+  const sourceRegionId = live.failedRegionId ?? scenario.targetRegionId;
+  const failedRegion = regions.find((r) => r.config.id === sourceRegionId);
 
   const displacedByGroup = useMemo(() => {
     const out: Record<string, number> = {};
     for (const g of groups) {
-      const home = regions
-        .filter((r) => r.health !== 'failed')
-        .sort((a, b) => a.config.latencyToGroups[g.id] - b.config.latencyToGroups[g.id])[0];
-      if (home?.config.id === homeRegionId) {
-        out[g.id] = g.trafficShare * scenario.totalTrafficRps;
-      }
+      const failedShare = groupShareAmong(baseConfig.regions, g.id, sourceRegionId);
+      const displaced = failedShare * g.trafficShare * scenario.totalTrafficRps;
+      if (displaced > 0) out[g.id] = displaced;
     }
     return out;
-  }, [regions, groups, homeRegionId, scenario.totalTrafficRps]);
+  }, [baseConfig.regions, groups, sourceRegionId, scenario.totalTrafficRps]);
 
   const analysis = useMemo(() => {
     if (Object.values(displacedByGroup).every((v) => v === 0)) return null;
-    const simulated: RegionRuntime[] = regions.map((r) => ({ ...r }));
-    const failed = simulated.find((r) => r.config.id === homeRegionId);
-    if (failed) {
-      failed.utilization = 1.5;
-    }
+    const candidates: RegionRuntime[] = regions
+      .filter((r) => r.config.id !== sourceRegionId && r.health !== 'failed')
+      .map((r) => ({ ...r }));
     return intelligentFailoverDecision(
       { ...baseConfig, weights },
-      simulated.filter((r) => r.config.id !== homeRegionId),
+      candidates,
       displacedByGroup,
     );
-  }, [regions, baseConfig, weights, displacedByGroup, homeRegionId]);
+  }, [regions, baseConfig, weights, displacedByGroup, sourceRegionId]);
 
   return (
     <div>
@@ -70,7 +66,7 @@ export function OptimizerPage() {
       />
 
       {!analysis ? (
-        <EmptyState message="No displaced traffic under the current scenario. Configure a failure in the Failure Simulator first." />
+        <EmptyState message="No eligible source traffic is available for this scenario." />
       ) : (
         <div className="space-y-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -89,7 +85,7 @@ export function OptimizerPage() {
               <BrainCircuit className="h-5 w-5 text-accent" />
               <span className="card-title">Algorithm Decision</span>
             </div>
-            <p className="mt-2 text-sm leading-relaxed text-slate-300">{analysis.decision.rationale}</p>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">{analysis.decision.rationale}</p>
             <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div>
                 <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">

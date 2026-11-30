@@ -42,7 +42,7 @@ export function AnalyticsPage() {
 
   const stats = useMemo(() => {
     if (!rows.length) return null;
-    const failedReqs = rows.reduce((s, r) => s + r.failed_requests, 0);
+    const failedReqs = rows.reduce((s, r) => s + r.failed_requests, 0) / rows.length;
     const avgLat = rows.reduce((s, r) => s + r.avg_latency, 0) / rows.length;
     const avgRec = rows.reduce((s, r) => s + r.recovery_time, 0) / rows.length;
     const cost = rows.reduce((s, r) => s + r.additional_cost, 0);
@@ -84,28 +84,40 @@ export function AnalyticsPage() {
   }, [rows]);
 
   const exportCsv = () => {
-    const header = 'created_at,strategy,failure_type,failed_region,total_requests,failed_requests,avg_latency,recovery_time,additional_cost';
-    const body = rows
-      .map((r) =>
-        [
-          r.created_at,
-          r.strategy,
-          r.failure_type,
-          r.failed_region,
-          r.total_requests,
-          r.failed_requests,
-          r.avg_latency,
-          r.recovery_time,
-          r.additional_cost,
-        ].join(','),
-      )
-      .join('\n');
-    const blob = new Blob([`${header}\n${body}`], { type: 'text/csv' });
+    const cell = (value: string | number): string => {
+      const text = String(value);
+      const safeText = typeof value === 'string' && /^[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safeText.replace(/"/g, '""')}"`;
+    };
+    const headers = [
+      'Timestamp',
+      'Strategy',
+      'Failure Type',
+      'Failed Region',
+      'Total Requests',
+      'Failed Requests',
+      'Average Latency (ms)',
+      'Recovery Time (s)',
+      'Additional Cost ($)',
+    ];
+    const values = rows.map((r) => [
+      r.created_at,
+      r.strategy,
+      r.failure_type,
+      r.failed_region,
+      r.total_requests,
+      r.failed_requests,
+      r.avg_latency,
+      r.recovery_time,
+      r.additional_cost,
+    ]);
+    const csv = [headers, ...values].map((row) => row.map(cell).join(',')).join('\r\n');
+    const blob = new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'wind-tunnel-experiments.csv';
-    a.click();
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `wind-tunnel-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.click();
     URL.revokeObjectURL(url);
   };
 
