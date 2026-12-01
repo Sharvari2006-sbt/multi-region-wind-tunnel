@@ -1,8 +1,7 @@
 /**
- * Deployment planner: scores each candidate region per user group with a
- * weighted cost function over normalized latency, capacity and cost, then
- * picks a capacity-feasible assignment maximizing total score (greedy with
- * capacity check — sufficient for small instance sizes).
+ * Deployment planner: scores candidate regions on latency, capacity and cost,
+ * then splits each user group's demand across the best regions that still have
+ * planning headroom.
  */
 import type { RegionConfig, UserGroupConfig } from './types';
 
@@ -17,6 +16,8 @@ export interface PlannerAssignment {
   regionId: string;
   score: number;
   latency: number;
+  trafficRps: number;
+  share: number;
 }
 
 export interface PlannerResult {
@@ -40,123 +41,117 @@ export interface PlannerInput {
 export function runPlanner(input: PlannerInput): PlannerResult {
   const { regions, groups, weights, totalTrafficRps, budgetMonthly, overloadThreshold } = input;
   const notes: string[] = [];
+  const regionLoads: Record<string, number> = {};
+  const regionUtilization: Record<string, number> = {};
+  regions.forEach((region) => {
+    regionLoads[region.id] = 0;
+    regionUtilization[region.id] = 0;
+  });
 
-  // Normalize helpers across the candidate set.
+  if (regions.length === 0 || groups.length === 0) {
+    return {
+      assignments: [],
+      totalScore: 0,
+      regionLoads,
+      regionUtilization,
+      feasible: regions.length > 0,
+      notes: [regions.length === 0 ? 'Add at least one region before running placement.' : 'Add at least one user group before running placement.'],
+    };
+  }
+
   const maxLat = Math.max(
-    ...regions.flatMap((r) => Object.values(r.latencyToGroups)),
+    1,
+    ...regions.flatMap((region) => Object.values(region.latencyToGroups).filter(Number.isFinite)),
   );
-  const maxCost = Math.max(...regions.map((r) => r.monthlyCost));
-  const maxCap = Math.max(...regions.map((r) => r.capacityRps));
+  const maxCost = Math.max(1, ...regions.map((region) => region.monthlyCost));
+  const maxCap = Math.max(1, ...regions.map((region) => region.capacityRps));
 
-  // score(g,r): higher is better.
-  const scoreOf = (g: UserGroupConfig, r: RegionConfig): number => {
-    const lat = r.latencyToGroups[g.id] ?? maxLat;
-    const latScore = 1 - lat / Math.max(maxLat, 1);
-    const capScore = r.capacityRps / maxCap;
-    const costScore = 1 - r.monthlyCost / maxCost;
-    return weights.latency * latScore + weights.capacity * capScore + weights.cost * costScore;
+  const scoreOf = (group: UserGroupConfig, region: RegionConfig): number => {
+    const latency = region.latencyToGroups[group.id] ?? maxLat;
+    const latencyScore = 1 - latency / maxLat;
+    const capacityScore = region.capacityRps / maxCap;
+    const costScore = 1 - region.monthlyCost / maxCost;
+    return (
+      weights.latency * latencyScore +
+      weights.capacity * capacityScore +
+      weights.cost * costScore
+    );
   };
 
-  const usable = regions.filter((r) => {
-    if (budgetMonthly === null || budgetMonthly <= 0) return true;
-    return r.monthlyCost <= budgetMonthly;
-  });
+  const usable = regions.filter(
+    (region) => budgetMonthly === null || budgetMonthly <= 0 || region.monthlyCost <= budgetMonthly,
+  );
   if (usable.length === 0) {
     return {
       assignments: [],
       totalScore: 0,
-      regionLoads: {},
-      regionUtilization: {},
+      regionLoads,
+      regionUtilization,
       feasible: false,
       notes: ['No region fits the monthly budget. Increase the budget to get a recommendation.'],
     };
   }
   if (usable.length < regions.length) {
-    notes.push(
-      `${regions.length - usable.length} region(s) excluded by the monthly budget constraint.`,
-    );
+    notes.push(`${regions.length - usable.length} region(s) excluded by the monthly budget constraint.`);
   }
 
-  // Greedy assignment: repeatedly take the (group, region) pair with best
-  // marginal score whose region still has capacity headroom.
-  const remaining: RegionConfig[] = [...usable];
-  const pending: UserGroupConfig[] = [...groups];
+  const planningCapacity: Record<string, number> = {};
+  for (const region of usable) {
+    planningCapacity[region.id] = region.capacityRps * Math.max(0, overloadThreshold);
+  }
+
   const assignments: PlannerAssignment[] = [];
-  const regionLoads: Record<string, number> = {};
-  usable.forEach((r) => (regionLoads[r.id] = 0));
+  let unplacedTraffic = 0;
+  let totalScore = 0;
 
-  while (pending.length && remaining.length) {
-    let bestPair: { g: UserGroupConfig; r: RegionConfig; score: number } | null = null;
-    for (const g of pending) {
-      for (const r of remaining) {
-        const s = scoreOf(g, r);
-        if (!bestPair || s > bestPair.score) bestPair = { g, r, score: s };
-      }
-    }
-    if (!bestPair) break;
-    const load = bestPair.g.trafficShare * totalTrafficRps;
-    regionLoads[bestPair.r.id] += load;
-    const util = regionLoads[bestPair.r.id] / bestPair.r.capacityRps;
-    if (util > overloadThreshold) {
-      // Region can't take this group within headroom; try next-best region.
-      const alternatives = remaining
-        .filter((r) => r.id !== bestPair!.r.id)
-        .map((r) => ({ r, s: scoreOf(bestPair!.g, r) }))
-        .sort((a, b) => b.s - a.s);
-      const alt = alternatives.find(
-        (a) =>
-          (regionLoads[a.r.id] + load) / a.r.capacityRps <= overloadThreshold,
-      );
-      if (alt) {
-        regionLoads[bestPair.r.id] -= load;
-        regionLoads[alt.r.id] += load;
-        assignments.push({
-          groupId: bestPair.g.id,
-          regionId: alt.r.id,
-          score: alt.s,
-          latency: alt.r.latencyToGroups[bestPair.g.id] ?? 0,
-        });
-        notes.push(
-          `${bestPair.g.name}: top-scored region ${bestPair.r.name} lacks headroom for ${Math.round(load)} rps; assigned ${alt.r.name} instead.`,
-        );
-        pending.splice(pending.indexOf(bestPair.g), 1);
-        continue;
-      }
+  for (const group of groups) {
+    const groupDemand = Math.max(0, group.trafficShare * totalTrafficRps);
+    let remaining = groupDemand;
+    const candidates = usable
+      .map((region) => ({ region, score: scoreOf(group, region) }))
+      .sort((a, b) => b.score - a.score);
+
+    for (const candidate of candidates) {
+      if (remaining <= 1e-9) break;
+      const room = Math.max(0, planningCapacity[candidate.region.id] - regionLoads[candidate.region.id]);
+      if (room <= 1e-9) continue;
+      const trafficRps = Math.min(remaining, room);
+      const share = groupDemand > 0 ? trafficRps / groupDemand : 0;
       assignments.push({
-        groupId: bestPair.g.id,
-        regionId: bestPair.r.id,
-        score: bestPair.score,
-        latency: bestPair.r.latencyToGroups[bestPair.g.id] ?? 0,
+        groupId: group.id,
+        regionId: candidate.region.id,
+        score: candidate.score,
+        latency: candidate.region.latencyToGroups[group.id] ?? maxLat,
+        trafficRps,
+        share,
       });
-      notes.push(
-        `${bestPair.g.name}: no region has headroom for ${Math.round(load)} rps; accepting overload at ${bestPair.r.name}.`,
-      );
-      pending.splice(pending.indexOf(bestPair.g), 1);
-      continue;
+      regionLoads[candidate.region.id] += trafficRps;
+      totalScore += candidate.score * share;
+      remaining -= trafficRps;
     }
-    assignments.push({
-      groupId: bestPair.g.id,
-      regionId: bestPair.r.id,
-      score: bestPair.score,
-      latency: bestPair.r.latencyToGroups[bestPair.g.id] ?? 0,
-    });
-    pending.splice(pending.indexOf(bestPair.g), 1);
-    remaining.splice(
-      remaining.findIndex((r) => r.id === bestPair!.r.id),
-      1,
-    );
+
+    if (remaining > 1e-9) {
+      unplacedTraffic += remaining;
+      notes.push(
+        `${group.name}: ${Math.round(remaining)} rps could not be placed within the configured capacity and budget.`,
+      );
+    }
   }
 
-  const regionUtilization: Record<string, number> = {};
-  for (const r of usable) regionUtilization[r.id] = regionLoads[r.id] / r.capacityRps;
+  for (const region of regions) {
+    regionUtilization[region.id] = regionLoads[region.id] / Math.max(region.capacityRps, 1);
+  }
 
-  const totalScore = assignments.reduce((s, a) => s + a.score, 0);
+  if (unplacedTraffic <= 1e-9 && notes.length === 0) {
+    notes.push('All group traffic was split across regions within planning headroom.');
+  }
+
   return {
     assignments,
     totalScore,
     regionLoads,
     regionUtilization,
-    feasible: pending.length === 0,
-    notes: notes.length ? notes : ['All groups placed within capacity headroom.'],
+    feasible: unplacedTraffic <= 1e-9,
+    notes,
   };
 }

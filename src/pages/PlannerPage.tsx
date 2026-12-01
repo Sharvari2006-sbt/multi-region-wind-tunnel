@@ -41,7 +41,7 @@ export function PlannerPage() {
     <div>
       <PageHeader
         title="Deployment Planner"
-        subtitle="Score candidate regions on latency, capacity and cost, then place every user group within capacity headroom."
+        subtitle={`Score ${regions.length} active regions on latency, capacity and cost, then split every user group's traffic across available headroom.`}
       />
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
@@ -121,6 +121,8 @@ export function PlannerPage() {
                   <tr>
                     <th className="table-head">User group</th>
                     <th className="table-head">Assigned region</th>
+                    <th className="table-head">Allocation</th>
+                    <th className="table-head">Traffic</th>
                     <th className="table-head">Latency</th>
                     <th className="table-head">Score</th>
                   </tr>
@@ -129,9 +131,11 @@ export function PlannerPage() {
                   {result.assignments.map((a) => (
                     <tr key={a.groupId} className="border-t border-navy-700/50">
                       <td className="table-cell">{groups.find((g) => g.id === a.groupId)?.name}</td>
-                      <td className="table-cell font-medium text-accent">
+                      <td className="table-cell font-medium text-sky-700">
                         {regions.find((r) => r.config.id === a.regionId)?.config.name ?? a.regionId}
                       </td>
+                      <td className="table-cell font-mono">{(a.share * 100).toFixed(1)}%</td>
+                      <td className="table-cell font-mono">{Math.round(a.trafficRps).toLocaleString()} rps</td>
                       <td className="table-cell font-mono">{a.latency.toFixed(0)} ms</td>
                       <td className="table-cell font-mono">{a.score.toFixed(3)}</td>
                     </tr>
@@ -143,7 +147,7 @@ export function PlannerPage() {
                   <p key={i}>• {n}</p>
                 ))}
                 <p className="pt-2 font-medium text-slate-300">
-                  Total placement score: {result.totalScore.toFixed(3)}
+                  Total placement score: {result.totalScore.toFixed(3)} · {result.feasible ? 'all traffic placed' : 'some traffic unplaced'}
                 </p>
               </div>
               {utilData.length > 0 && (
