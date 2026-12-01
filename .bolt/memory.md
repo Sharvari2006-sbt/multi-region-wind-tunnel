@@ -3,7 +3,7 @@
 ## Product intent & audience
 
 - Technical dashboard app with simulation, optimizer, planner, and comparison features.
-- Supports saved experiment history backed by a database.
+- Supports saved experiment history backed by a database (Supabase).
 - Audience: technical users running and comparing experiments/simulations.
 
 ## Brand personality & voice
@@ -22,10 +22,10 @@
 
 ## Decisions, constraints & rationale
 
-- Database persistence optional at startup; missing env/config must not crash the app.
-- Dashboard remains usable without a database connection; history stays empty.
-- Local-only features (simulation, optimizer, planner, comparison) work without DB.
-- Saved experiment history requires DB connection.
+- Database provider: Supabase. Tables: `experiments`, `strategy_runs`.
+- DB persistence optional at startup; missing env/config must not crash the app.
+- When Supabase is not connected, app falls back to browser storage; dashboard remains usable and history may be local-only.
+- Saved experiment history (Supabase) requires a DB connection; Strategy Comparison creates experiment records.
 - Root cause of prior blank screen: DB client initialized with missing browser env values, crashing before React render; fixed via startup fault tolerance.
 - Deployment Planner placement algorithm:
   - Splits each user group's traffic across multiple regions; groups are not indivisible blocks.
@@ -39,7 +39,7 @@
 
 ## Open questions & assumptions
 
-- Specific database provider and required env variable names not yet confirmed.
-- No established UI pattern for surfacing "database unavailable" status beyond empty history.
-- Simulation, optimizer, and comparison feature workflows/data models still inferred only from feature names.
+- No established UI pattern for surfacing "database unavailable" status beyond fallback to local storage.
+- Simulation, optimizer, and comparison feature workflows/data models still inferred only from feature names and table names.
 - Placement score formula weights (latency 1.0, capacity 0.8, cost 0.6) appear configurable; exact scoring math not fully specified.
+- Exact Supabase env variable names not confirmed beyond the startup fault-tolerance fix.
